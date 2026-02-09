@@ -1,0 +1,258 @@
+
+  HTML (`index.html`)
+
+
+    1 <!DOCTYPE html>
+    2 <html lang="zh-TW">
+    3 <head>
+    4     <meta charset="UTF-8">
+    5     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    6     <title>論文排版視覺化審核器 (Canvas 預覽)</title>
+    7     <style>
+    8         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; justify-content: center;
+      align-items: center; min-height: 100vh; background-color: #f0f2f5; margin: 0; }
+    9         .container { display: flex; flex-direction: column; align-items: center; }
+   10         h1 { color: #333; margin-bottom: 20px; }
+   11         textarea { width: 500px; height: 300px; margin-bottom: 20px; padding: 10px; border: 1px solid #ccc; border-radius: 5px
+      font-size: 14px; resize: vertical; }
+   12         canvas { border: 1px solid #ccc; background-color: white; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+   13         .info-panel { margin-top: 20px; padding: 15px; border: 1px solid #e0e0e0; border-radius: 5px; background-color: #fff;
+      width: 500px; text-align: left; }
+   14         .info-panel p { margin: 5px 0; color: #555; }
+   15         .error-message { color: red; font-weight: bold; }
+   16     </style>
+   17 </head>
+   18 <body>
+   19     <div class="container">
+   20         <h1>論文排版視覺化審核器 (Canvas 預覽)</h1>
+   21         <textarea id="thesisContent" placeholder="請在此輸入論文內容...&#10;&#10;第一章
+      緒論&#10;&#10;學術寫作是大學生必須掌握的重要技能。&#10;它不僅是傳達研究成果的手段，更是培養批判性思維和邏輯推理能力的過程。&#1
+      然而，許多學生在撰寫論文時常面臨格式、引用和結構上的挑戰。&#10;本研究旨在探討如何利用智慧輔助系統，幫助學生克服這些困難。&#10;
+      10;第二章 文獻回顧&#10;&#10;關於學術寫作輔助工具的研究日益增多，但鮮有針對學士論文全流程的綜合性系統。"></textarea>
+   22         <canvas id="thesisPreviewCanvas" width="600" height="800"></canvas>
+   23         <div id="infoPanel" class="info-panel">
+   24             <p>點擊 Canvas 上的紅色高亮區域，查看詳細格式錯誤說明。</p>
+   25         </div>
+   26     </div>
+   27     <script src="canvas_preview.js"></script>
+   28 </body>
+   29 </html>
+
+
+  JavaScript (`canvas_preview.js`)
+
+
+     1 // --- 1. 獲取 Canvas 元素與繪圖上下文 ---
+     2 const canvas = document.getElementById('thesisPreviewCanvas');
+     3 const ctx = canvas.getContext('2d');
+     4 const thesisContentTextArea = document.getElementById('thesisContent');
+     5 const infoPanel = document.getElementById('infoPanel');
+     6
+     7 // --- 2. 模擬學校論文排版規範 ---
+     8 // 這是我們「賦能獨立撰寫」的核心：學生需要學習並理解的規範
+     9 const thesisConfig = {
+    10     pageWidth: canvas.width,
+    11     pageHeight: canvas.height,
+    12     // 單位：像素 (為簡化，實際應是厘米轉像素)
+    13     marginTop: 60,   // 上邊距 (約2.54cm)
+    14     marginBottom: 60, // 下邊距
+    15     marginLeft: 70,  // 左邊距 (約3.17cm)
+    16     marginRight: 50, // 右邊距
+    17
+    18     defaultFontSize: 16,     // 預設字體大小 (內文)
+    19     defaultFontFamily: 'Noto Sans CJK TC, "標楷體", sans-serif', // 預設字體
+    20     defaultLineHeight: 24,   // 預設行高 (1.5倍行距)
+    21
+    22     h1FontSize: 24,          // 一級標題字體大小
+    23     h1FontFamily: 'Noto Sans CJK TC, "黑體", sans-serif',
+    24     h1LineHeight: 36,
+    25     h1MarginBottom: 30,      // 一級標題下方間距
+    26
+    27     paragraphIndent: 32,     // 首行縮進 (2個中文字符)
+    28
+    29     // 格式錯誤閾值 (用於模擬檢測)
+    30     minParagraphIndent: 28, // 如果小於此值，則認為首行未正確縮進
+    31 };
+    32
+    33 // --- 3. 模擬論文內容解析器 (簡化版) ---
+    34 // 實際系統會解析更複雜的結構，如XML, Markdown, 或富文本
+    35 function parseThesisContent(text) {
+    36     const lines = text.split('\n').map(line => line.trimEnd()); // 保留行尾空格但去除空行
+    37     const documentStructure = [];
+    38     let currentParagraph = '';
+    39
+    40     for (const line of lines) {
+    41         if (line.startsWith('第一章') || line.startsWith('第二章') || line.startsWith('第三章')) {
+    42             if (currentParagraph) {
+    43                 documentStructure.push({ type: 'paragraph', text: currentParagraph.trim() });
+    44                 currentParagraph = '';
+    45             }
+    46             documentStructure.push({ type: 'heading1', text: line });
+    47         } else if (line.trim() === '') {
+    48             if (currentParagraph) {
+    49                 documentStructure.push({ type: 'paragraph', text: currentParagraph.trim() });
+    50                 currentParagraph = '';
+    51             }
+    52         } else {
+    53             currentParagraph += (currentParagraph ? ' ' : '') + line; // 簡單地將非空行合併為段落
+    54         }
+    55     }
+    56     if (currentParagraph) {
+    57         documentStructure.push({ type: 'paragraph', text: currentParagraph.trim() });
+    58     }
+    59     return documentStructure;
+    60 }
+    61
+    62
+    63 // --- 4. 繪製 Canvas 內容 ---
+    64
+    65 // 繪製單行文字
+    66 function drawTextLine(text, x, y, font, color = '#333') {
+    67     ctx.font = font;
+    68     ctx.fillStyle = color;
+    69     ctx.fillText(text, x, y);
+    70 }
+    71
+    72 // 根據配置繪製頁邊距輔助線
+    73 function drawMargins(config) {
+    74     ctx.strokeStyle = 'rgba(255, 0, 0, 0.3)'; // 半透明紅色
+    75     ctx.lineWidth = 1;
+    76
+    77     // 上邊距
+    78     ctx.beginPath();
+    79     ctx.moveTo(0, config.marginTop);
+    80     ctx.lineTo(config.pageWidth, config.marginTop);
+    81     ctx.stroke();
+    82
+    83     // 下邊距
+    84     ctx.beginPath();
+    85     ctx.moveTo(0, config.pageHeight - config.marginBottom);
+    86     ctx.lineTo(config.pageWidth, config.pageHeight - config.marginBottom);
+    87     ctx.stroke();
+    88
+    89     // 左邊距
+    90     ctx.beginPath();
+    91     ctx.moveTo(config.marginLeft, 0);
+    92     ctx.lineTo(config.marginLeft, config.pageHeight);
+    93     ctx.stroke();
+    94
+    95     // 右邊距
+    96     ctx.beginPath();
+    97     ctx.moveTo(config.pageWidth - config.marginRight, 0);
+    98     ctx.lineTo(config.pageWidth - config.marginRight, config.pageHeight);
+    99     ctx.stroke();
+   100 }
+   101
+   102 // 模擬格式錯誤檢測 (例如：首行縮進不足)
+   103 // 返回錯誤信息和需要高亮的區域 { x, y, width, height, message }
+   104 function checkFormattingError(element, xOffset, yOffset, maxWidth, config) {
+   105     if (element.type === 'paragraph') {
+   106         // 假設如果段落文字開頭沒有達到預設縮進，就視為錯誤
+   107         // 這是個簡化邏輯，實際需要更精確的文本寬度計算
+   108         if (xOffset < config.marginLeft + config.minParagraphIndent) {
+   109             return {
+   110                 x: config.marginLeft, // 從左邊距開始高亮
+   111                 y: yOffset - config.defaultLineHeight + 5, // 稍微上移，覆蓋文字
+   112                 width: maxWidth,
+   113                 height: config.defaultLineHeight,
+   114                 message: "錯誤：此段落首行縮進不足。根據規範，段落首行應縮進2個中文字符。",
+   115                 element: element // 記錄是哪個元素出錯，用於點擊事件
+   116             };
+   117         }
+   118     }
+   119     return null;
+   120 }
+   121
+   122 // 主繪圖函數
+   123 let detectedErrors = []; // 儲存所有檢測到的錯誤，用於交互
+   124 function renderPreview() {
+   125     ctx.clearRect(0, 0, canvas.width, canvas.height); // 清空 Canvas
+   126     detectedErrors = []; // 重置錯誤列表
+   127
+   128     drawMargins(thesisConfig); // 繪製頁邊距輔助線
+   129
+   130     const content = parseThesisContent(thesisContentTextArea.value);
+   131     let currentY = thesisConfig.marginTop + 20; // 從上邊距下方開始繪製
+   132     const contentWidth = thesisConfig.pageWidth - thesisConfig.marginLeft - thesisConfig.marginRight;
+   133
+   134     for (const element of content) {
+   135         if (element.type === 'heading1') {
+   136             ctx.font = `${thesisConfig.h1FontSize}px ${thesisConfig.h1FontFamily}`;
+   137             ctx.textAlign = 'center';
+   138             currentY += thesisConfig.h1LineHeight;
+   139             drawTextLine(element.text, thesisConfig.pageWidth / 2, currentY, ctx.font);
+   140             currentY += thesisConfig.h1MarginBottom;
+   141             ctx.textAlign = 'left'; // 重置回左對齊
+   142         } else if (element.type === 'paragraph') {
+   143             ctx.font = `${thesisConfig.defaultFontSize}px ${thesisConfig.defaultFontFamily}`;
+   144             const words = element.text.split(''); // 以字符為單位處理中文
+   145             let line = '';
+   146             let xOffset = thesisConfig.marginLeft + thesisConfig.paragraphIndent; // 首行縮進
+   147
+   148             // 模擬文本自動換行 (簡化版，實際需要更複雜的文本佈局引擎)
+   149             for (let i = 0; i < words.length; i++) {
+   150                 const testLine = line + words[i];
+   151                 const metrics = ctx.measureText(testLine);
+   152                 const testWidth = metrics.width;
+   153
+   154                 if (testWidth > contentWidth - (line === '' ? thesisConfig.paragraphIndent : 0) && line !== '') {
+   155                     // 檢查首行縮進錯誤
+   156                     const error = checkFormattingError(element, xOffset, currentY, contentWidth, thesisConfig);
+   157                     if (error) detectedErrors.push(error);
+   158
+   159                     drawTextLine(line, xOffset, currentY, ctx.font);
+   160                     currentY += thesisConfig.defaultLineHeight;
+   161                     line = words[i]; // 新的一行
+   162                     xOffset = thesisConfig.marginLeft; // 非首行不縮進
+   163                 } else {
+   164                     line = testLine;
+   165                 }
+   166             }
+   167             // 繪製最後一行
+   168             // 檢查最後一行，如果它是段落的第一行，也檢查縮進錯誤
+   169             const error = checkFormattingError(element, xOffset, currentY, contentWidth, thesisConfig);
+   170             if (error) detectedErrors.push(error);
+   171
+   172             drawTextLine(line, xOffset, currentY, ctx.font);
+   173             currentY += thesisConfig.defaultLineHeight * 1.5; // 段落間距稍微大一些
+   174         }
+   175     }
+   176
+   177     // 繪製所有檢測到的錯誤高亮
+   178     for (const error of detectedErrors) {
+   179         ctx.fillStyle = 'rgba(255, 0, 0, 0.1)'; // 半透明紅色背景
+   180         ctx.fillRect(error.x, error.y, error.width, error.height);
+   181         ctx.strokeStyle = 'red';
+   182         ctx.lineWidth = 1;
+   183         ctx.strokeRect(error.x, error.y, error.width, error.height);
+   184     }
+   185 }
+   186
+   187 // --- 5. 交互功能：點擊錯誤高亮顯示詳細信息 ---
+   188 canvas.addEventListener('click', (event) => {
+   189     const rect = canvas.getBoundingClientRect();
+   190     const mouseX = event.clientX - rect.left;
+   191     const mouseY = event.clientY - rect.top;
+   192
+   193     infoPanel.innerHTML = '<p>點擊 Canvas 上的紅色高亮區域，查看詳細格式錯誤說明。</p>'; // 清空舊信息
+   194
+   195     for (const error of detectedErrors) {
+   196         if (mouseX >= error.x && mouseX <= error.x + error.width &&
+   197             mouseY >= error.y && mouseY <= error.y + error.height) {
+   198             infoPanel.innerHTML = `
+   199                 <p class="error-message">${error.message}</p>
+   200                 <p><strong>說明：</strong>根據學校規範，段落首行應縮進兩個中文字符。這有助於區分段落並提升閱讀體驗。</p>     
+   201                 <p><strong>如何修正：</strong>在左側編輯器中，在段落開頭手動加入兩個全形空格，或檢查您的編輯器設定。</p>     
+   202                 <p><a href="#" onclick="alert('跳轉到學習模塊中關於首行縮進的詳細教學頁面')">👉 點擊查看詳細教學</a></p>     
+   203             `;
+   204             break;
+   205         }
+   206     }
+   207 });
+   208
+   209
+   210 // --- 6. 監聽文本框輸入，實時更新預覽 ---
+   211 thesisContentTextArea.addEventListener('input', renderPreview);
+   212
+   213 // --- 初始渲染 ---
+   214 renderPreview();
